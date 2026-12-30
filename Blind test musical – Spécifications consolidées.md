@@ -16,12 +16,12 @@ Jeu de blind test musical jouable sur un seul écran. Le joueur choisit un style
 
 ## 2. Feuille de route
 
-| Version | Contenu |
-| --- | --- |
-| **V0 (MVP)** | Accueil, catégories, critères, écran de lancement, écoute, réponse, fin de partie. Solo, sans compte |
-| **V2** | Jeu à plusieurs sur un seul écran (joueurs ou équipes), point culture, récapitulatif de fin de partie, vibration d'avertissement, 4 catégories supplémentaires |
-| **V3** | Comptes, favoris, export vers les plateformes de streaming, backoffice contributeurs, catégories spéciales |
-| **Plus tard** | Multi-appareils par code de partie, smartphone en manette, bouton « Signaler », autres langues, décennies antérieures, paysage et grands écrans |
+| Version       | Contenu                                                                                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **V0 (MVP)**  | Accueil, catégories, critères, écran de lancement, écoute, réponse, fin de partie. Solo, sans compte                                                           |
+| **V2**        | Jeu à plusieurs sur un seul écran (joueurs ou équipes), point culture, récapitulatif de fin de partie, vibration d'avertissement, 4 catégories supplémentaires |
+| **V3**        | Comptes, favoris, export vers les plateformes de streaming, backoffice contributeurs, catégories spéciales                                                     |
+| **Plus tard** | Multi-appareils par code de partie, smartphone en manette, bouton « Signaler », autres langues, décennies antérieures, paysage et grands écrans                |
 
 ## 3. Parcours et écrans V0
 
@@ -48,13 +48,13 @@ Parcours : Accueil → Catégories → Critères → « La partie commence » �
 
 La catégorie choisie est rappelée en haut, avec un lien pour la changer. Les critères sont classés du moins restrictif au plus restrictif.
 
-| # | Critère | Contrôle | Options | Défaut |
-| --- | --- | --- | --- | --- |
-| 1 | Durée de l'extrait | Choix unique | 10, 15, 20, 25 s | 20 s |
-| 2 | Répertoire | Choix unique | Français, International, Les deux | Les deux |
-| 3 | Notoriété | Multi-sélection | Très connus, Connus, Moins connus | Les 3 cochées |
-| 4 | Générations | Multi-sélection | 60, 70, 80, 90, 2000, 2010, 2020 | Toutes cochées |
-| 5 | Nombre d'extraits | Stepper − / + par pas de 10 | 10 à 100 | 50 |
+| #   | Critère            | Contrôle                    | Options                           | Défaut         |
+| --- | ------------------ | --------------------------- | --------------------------------- | -------------- |
+| 1   | Durée de l'extrait | Choix unique                | 10, 15, 20, 25 s                  | 20 s           |
+| 2   | Répertoire         | Choix unique                | Français, International, Les deux | Les deux       |
+| 3   | Notoriété          | Multi-sélection             | Très connus, Connus, Moins connus | Les 3 cochées  |
+| 4   | Générations        | Multi-sélection             | 60, 70, 80, 90, 2000, 2010, 2020  | Toutes cochées |
+| 5   | Nombre d'extraits  | Stepper − / + par pas de 10 | 10 à 100                          | 50             |
 
 **Comportement des pastilles (Notoriété et Générations)**
 
@@ -122,7 +122,9 @@ La catégorie choisie est rappelée en haut, avec un lien pour la changer. Les c
 **Filtres d'exclusion**
 
 - Titre sans extrait audio : exclu.
+- Pour les catégories musicales, le genre déclaré sur la fiche Deezer de l'album doit correspondre aux genres autorisés de la catégorie. Les albums sans genre correspondant sont exclus ; « Tous styles » reste sans filtre de genre.
 - Titres dont le nom contient Remastered/Remaster ou Live (y compris « Live at… » et « – Live ») : exclus.
+- Albums dont le nom contient Remastered/Remaster, « The Essentials » ou « Best Of » : exclus.
 - Albums de type compilation : exclus, sauf bandes originales (voir ci-dessous).
 - Rééditions silencieuses : contrôle de cohérence entre l'année de l'album et l'année contenue dans le code ISRC (heuristique, à valider en test). En cas de doute, le titre est écarté.
 
@@ -135,6 +137,7 @@ La catégorie choisie est rappelée en haut, avec un lien pour la changer. Les c
 **Doublons et artistes**
 
 - Un même titre n'apparaît qu'une fois par partie (détection par ISRC, ou artiste + titre nettoyé).
+- Un album ne fournit qu'un seul titre par partie. Cette règle reste stricte lors de l'assouplissement des artistes et s'applique aux titres de remplacement.
 - Un artiste n'apparaît qu'une fois par partie, featuring compris, quelle que soit la taille de la partie.
 - Assouplissement automatique si les artistes manquent : d'abord retour possible avec au moins 15 titres d'écart, sinon écart maximal possible. Jamais de titre en double.
 
@@ -145,7 +148,8 @@ La catégorie choisie est rappelée en haut, avec un lien pour la changer. Les c
 
 **Notoriété**
 
-- Calculée à partir du score de popularité de Deezer, découpée en 3 niveaux (tiers) au sein de chaque catégorie.
+- Un extrait correspond à un palier si le rang du morceau ou le nombre de fans cumulés Deezer de son artiste principal correspond à ce palier. Pour le rang du morceau : très connus (700 000+), connus (350 000 à 699 999), moins connus (100 000 à 349 999), découvertes (moins de 100 000). Pour les fans artiste : très connus (5 M+), connus (1 M à 4 999 999), moins connus (100 000 à 999 999), découvertes (moins de 100 000). Seuils identiques dans toutes les catégories ; « Découvertes » est désactivé par défaut.
+- Les compteurs de fans sont récupérés depuis les fiches artistes et mis en cache 24 h. Si la fiche artiste n'est pas disponible, seul le rang du morceau est utilisé.
 - Les titres sortent dans un ordre aléatoire, quelle que soit la notoriété choisie.
 
 **Générations**
@@ -156,11 +160,11 @@ La catégorie choisie est rappelée en haut, avec un lien pour la changer. Les c
 
 L'état est recalculé par le serveur après chaque choix, à partir de l'index. N est le nombre d'extraits demandé. Les seuils sont des valeurs de départ, à calibrer pendant les tests.
 
-| État | Condition | Visible pour le joueur |
-| --- | --- | --- |
-| Normal | Artistes distincts ≥ N et titres ≥ N + 15 % | Rien. Règle d'artiste stricte |
-| Toléré | Artistes distincts ≥ 60 % de N et titres ≥ N + 15 % | Rien. Règle assouplie en silence |
-| Indisponible | En dessous des seuils précédents | Message d'erreur, bouton « Lancer la partie » désactivé |
+| État         | Condition                                           | Visible pour le joueur                                  |
+| ------------ | --------------------------------------------------- | ------------------------------------------------------- |
+| Normal       | Artistes distincts ≥ N et titres ≥ N + 15 %         | Rien. Règle d'artiste stricte                           |
+| Toléré       | Artistes distincts ≥ 60 % de N et titres ≥ N + 15 % | Rien. Règle assouplie en silence                        |
+| Indisponible | En dessous des seuils précédents                    | Message d'erreur, bouton « Lancer la partie » désactivé |
 
 - Message : « Ces critères sont trop restrictifs pour composer une partie. Modifiez-les pour continuer », avec une piste (réduire le nombre d'extraits, ajouter des générations).
 - Si un choix rend le nombre d'extraits déjà posé impossible, celui-ci est ajusté automatiquement avec un message.
@@ -199,20 +203,20 @@ L'état est recalculé par le serveur après chaque choix, à partir de l'index.
 
 ## 7. Catégories
 
-| Rang | Catégorie | Statut |
-| --- | --- | --- |
-| 1 | Tous styles | V0 |
-| 2 | Pop | V0 |
-| 3 | Rap & Hip-hop | V0 |
-| 4 | Rock (métal inclus) | V0 |
-| 5 | Chanson / Variété française (nom à revoir) | V0, répertoire verrouillé sur Français |
-| 6 | Dance & Électro | V0 |
-| 7 | R&B & Soul | V0 |
-| 8 | Latino | V0 |
-| 9 | Afro | Mise à jour future |
-| 10 | Reggae & Dancehall | Mise à jour future |
-| 11 | Films & Séries (BO) | Catégorie spéciale, à définir |
-| 12 | Jazz & Blues | Mise à jour future |
+| Rang | Catégorie                                  | Statut                                 |
+| ---- | ------------------------------------------ | -------------------------------------- |
+| 1    | Tous styles                                | V0                                     |
+| 2    | Pop                                        | V0                                     |
+| 3    | Rap & Hip-hop                              | V0                                     |
+| 4    | Rock (métal inclus)                        | V0                                     |
+| 5    | Chanson / Variété française (nom à revoir) | V0, répertoire verrouillé sur Français |
+| 6    | Dance & Électro                            | V0                                     |
+| 7    | R&B & Soul                                 | V0                                     |
+| 8    | Latino                                     | V0                                     |
+| 9    | Afro                                       | Mise à jour future                     |
+| 10   | Reggae & Dancehall                         | Mise à jour future                     |
+| 11   | Films & Séries (BO)                        | Catégorie spéciale, à définir          |
+| 12   | Jazz & Blues                               | Mise à jour future                     |
 
 Choix fondé sur le poids du pop et du rap (environ un tiers des écoutes en streaming chacun en France en 2025) et sur l'intérêt pour un blind test. Pas de catégorie « Rap français » séparée : Rap & Hip-hop avec Répertoire « Français » suffit. La combinaison Rap & Hip-hop avec Répertoire « International » aura moins de titres. Les noms des catégories seront revus au moment de définir le ton de l'application.
 

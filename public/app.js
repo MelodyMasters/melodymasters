@@ -1,3 +1,8 @@
+import {
+	MAX_PLAYED_TRACK_IDS,
+	isValidPlayedTrackIds,
+} from './played-track-history.js';
+
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const dialogContent = document.querySelector('#dialog-content');
@@ -9,6 +14,40 @@ const brandMarkup = `<a class="wordmark" href="#" data-action="home" aria-label=
 const audio = new Audio();
 audio.preload = 'auto';
 audio.addEventListener('error', replaceUnavailableTrack);
+const trackFadeInDuration = 2;
+let trackFadeInStart = null;
+let trackFadeInFrame = null;
+
+function cancelTrackFadeIn() {
+	if (trackFadeInFrame !== null) cancelAnimationFrame(trackFadeInFrame);
+	trackFadeInFrame = null;
+	trackFadeInStart = null;
+}
+
+function updateTrackFadeIn() {
+	trackFadeInFrame = null;
+	if (trackFadeInStart === null || audio.paused) return;
+	const elapsed = Math.max(0, audio.currentTime - trackFadeInStart);
+	audio.volume = Math.min(1, elapsed / trackFadeInDuration);
+	if (audio.volume >= 1) {
+		trackFadeInStart = null;
+		return;
+	}
+	trackFadeInFrame = requestAnimationFrame(updateTrackFadeIn);
+}
+
+function beginTrackFadeIn() {
+	cancelTrackFadeIn();
+	trackFadeInStart = audio.currentTime;
+	audio.volume = 0;
+	trackFadeInFrame = requestAnimationFrame(updateTrackFadeIn);
+}
+
+audio.addEventListener('play', () => {
+	if (trackFadeInStart !== null && trackFadeInFrame === null) {
+		trackFadeInFrame = requestAnimationFrame(updateTrackFadeIn);
+	}
+});
 
 const categoryInfo = {
 	all: { label: 'Tous styles', short: 'MIX', icon: '✦' },
@@ -62,14 +101,18 @@ const reputationOptions = [
 	['very-known', 'Très connus'],
 	['known', 'Connus'],
 	['less-known', 'Moins connus'],
+	['discovery', 'Découvertes'],
 ];
 const defaults = {
 	clipLength: 20,
 	repertoire: ['fr', 'international'],
-	reputations: reputationOptions.map(([value]) => value),
+	reputations: reputationOptions
+		.filter(([value]) => value !== 'discovery')
+		.map(([value]) => value),
 	generations: generationOptions.map(([value]) => value),
 	count: 50,
 };
+const playedTrackStorageKey = 'melody-masters-played-track-ids';
 
 function createDefaultCriteria(category = null) {
 	return {
@@ -104,7 +147,22 @@ const state = {
 	wakeLock: null,
 	toastTimeout: null,
 	availabilityRevision: 0,
+	playedTrackIds: new Set(),
+	playedTrackHistoryError: '',
+	criteriaStep: 1,
 };
+
+try {
+	const storedPlayedTrackIds = JSON.parse(
+		localStorage.getItem(playedTrackStorageKey) ?? '[]',
+	);
+	if (!isValidPlayedTrackIds(storedPlayedTrackIds)) {
+		throw new Error('L’historique local des titres est invalide.');
+	}
+	state.playedTrackIds = new Set(storedPlayedTrackIds);
+} catch (error) {
+	state.playedTrackHistoryError = error.message;
+}
 
 function escapeHtml(value = '') {
 	return String(value).replace(
@@ -190,7 +248,7 @@ function optionButtons(options, selected, group) {
 		.map(
 			([value, label]) => `
     <button type="button" class="chip ${selected.includes(value) ? 'selected' : ''}" aria-pressed="${selected.includes(value)}" data-action="toggle-option" data-group="${group}" data-value="${value}">
-      ${label}
+			${label}
     </button>`,
 		)
 		.join('');
@@ -198,25 +256,26 @@ function optionButtons(options, selected, group) {
 
 function renderCriteria() {
 	const category = selectedCategory();
+	const formatStep = state.criteriaStep === 1;
 	const lockedFrench = state.criteria.category === 'chanson';
 	const durationOptions = [10, 15, 20, 25]
 		.map(
 			(length) => `
-    <button class="chip ${Number(state.criteria.clipLength) === length ? 'selected' : ''}" aria-pressed="${Number(state.criteria.clipLength) === length}" data-action="duration" data-value="${length}">${length} s</button>`,
+    <button type="button" class="chip ${Number(state.criteria.clipLength) === length ? 'selected' : ''}" aria-pressed="${Number(state.criteria.clipLength) === length}" data-action="duration" data-value="${length}">${length} s</button>`,
 		)
 		.join('');
 	const repertoire = lockedFrench
 		? `
-    <div class="chip-row centered-chips"><button class="chip selected" aria-pressed="true" disabled>Français</button></div>`
+		<div class="chip-row"><button type="button" class="chip selected" aria-pressed="true" disabled>Français</button></div>`
 		: `
-    <div class="chip-row centered-chips">
+		<div class="chip-row">
       ${[
 				['fr', 'Français'],
 				['international', 'International'],
 			]
 				.map(
 					([value, label]) =>
-						`<button class="chip ${state.criteria.repertoire.includes(value) ? 'selected' : ''}" aria-pressed="${state.criteria.repertoire.includes(value)}" data-action="repertoire" data-value="${value}">${label}</button>`,
+						`<button type="button" class="chip ${state.criteria.repertoire.includes(value) ? 'selected' : ''}" aria-pressed="${state.criteria.repertoire.includes(value)}" data-action="repertoire" data-value="${value}">${label}</button>`,
 				)
 				.join('')}
     </div>`;
@@ -228,20 +287,37 @@ function renderCriteria() {
 				: state.availabilityError
 					? `<div class="notice error-notice" role="alert"><span>!</span><div><strong>Vérification impossible.</strong><p>${escapeHtml(state.availabilityError)}</p><button class="inline-action" data-action="retry-availability">Réessayer</button></div></div>`
 					: `<div class="availability"><span class="availability-dot"></span> ${state.availability === 'tolerated' ? 'Sélection possible — artistes similaires parfois rapprochés' : 'Sélection disponible'}</div>`;
+	const historyNotice = state.playedTrackHistoryError
+		? `<div class="notice error-notice" role="alert"><span>!</span><div><strong>Historique local indisponible.</strong><p>${escapeHtml(state.playedTrackHistoryError)}</p></div></div>`
+		: state.playedTrackIds.size
+			? `<div class="availability subtle" role="status">${state.playedTrackIds.size} titre${state.playedTrackIds.size > 1 ? 's' : ''} déjà joué${state.playedTrackIds.size > 1 ? 's' : ''} mémorisé${state.playedTrackIds.size > 1 ? 's' : ''} sur cet appareil et exclu${state.playedTrackIds.size > 1 ? 's' : ''} des prochaines parties.</div>`
+			: '';
+	const progress = `
+		<div class="criteria-progress" aria-label="Étape ${state.criteriaStep} sur 2">
+			<div class="criteria-progress-label"><span>Étape ${state.criteriaStep} sur 2</span><strong>${formatStep ? 'Format de la partie' : 'Sélection musicale'}</strong></div>
+			<div class="criteria-progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="2" aria-valuenow="${state.criteriaStep}" aria-label="Progression des réglages"><span style="width:${formatStep ? '50%' : '100%'}"></span></div>
+		</div>`;
+	const formatSettings = `
+			<section class="setting"><div class="setting-heading"><div><span class="setting-number">01</span><h2>Durée de l’extrait</h2></div><span class="setting-hint">Un seul choix</span></div><div class="chip-row">${durationOptions}</div></section>
+			<section class="setting count-setting"><div class="setting-heading"><div><span class="setting-number">02</span><h2>Nombre d’extraits</h2></div><span class="setting-hint">Par pas de 10</span></div><div class="stepper"><button type="button" class="step-button" data-action="count" data-delta="-10" aria-label="Retirer 10 extraits" ${state.criteria.count <= 10 ? 'disabled' : ''}>−</button><strong>${state.criteria.count}</strong><span>extraits</span><button type="button" class="step-button" data-action="count" data-delta="10" aria-label="Ajouter 10 extraits" ${state.criteria.count >= 100 ? 'disabled' : ''}>+</button></div><div class="count-limits"><span>10 minimum</span><span>100 maximum</span></div></section>
+			<div class="estimate-card"><span class="estimate-icon">◷</span><span>Durée approximative de la partie</span><strong>${formatDuration(estimateDuration())}</strong></div>`;
+	const musicSettings = `
+			<section class="setting"><div class="setting-heading"><div><span class="setting-number">01</span><h2>Répertoire</h2></div><span class="setting-hint">Plusieurs choix</span></div>${repertoire}</section>
+			<section class="setting"><div class="setting-heading"><div><span class="setting-number">02</span><h2>Notoriété</h2><button class="info-button info-inline" data-action="info" data-topic="reputation" aria-label="Aide sur la notoriété">${helpIcon}</button></div><span class="setting-hint">Plusieurs choix</span></div><div class="chip-row wrap">${optionButtons(reputationOptions, state.criteria.reputations, 'reputations')}</div></section>
+			<section class="setting"><div class="setting-heading"><div><span class="setting-number">03</span><h2>Générations</h2></div><span class="setting-hint">Plusieurs choix</span></div><div class="chip-row wrap">${optionButtons(generationOptions, state.criteria.generations, 'generations')}</div></section>
+			<div class="criteria-recap"><span>${state.criteria.clipLength} s par extrait</span><span>${state.criteria.count} extraits</span></div>
+			${historyNotice}
+			${availability}`;
 	return `
     <section class="screen">
-      <header class="page-head"><button class="back-button" data-action="categories" aria-label="Retour aux catégories">${backIcon}</button><div><span class="eyebrow">VOTRE PARTIE, VOS RÈGLES</span><h1>Quelques <span>réglages.</span></h1></div></header>
-      <div class="settings-actions"><button class="text-button theme-button" data-action="theme" aria-pressed="${document.body.classList.contains('light-theme')}">Changer de thème</button><button class="selected-category" data-action="categories"><span class="mini-icon">${category.icon}</span><span><small>VOTRE STYLE</small><strong>${category.label}</strong></span><span class="change-link">Changer de thème</span></button></div>
+			<header class="page-head"><button class="back-button" data-action="categories" aria-label="Retour aux catégories">${backIcon}</button><div><span class="eyebrow">VOTRE PARTIE, VOS RÈGLES</span><h1>${formatStep ? 'Définissez le <span>format.</span>' : 'Choisissez les <span>titres.</span>'}</h1></div></header>
+	<div class="settings-actions"><button class="selected-category" data-action="categories"><span class="mini-icon">${category.icon}</span><span><small>VOTRE STYLE</small><strong>${category.label}</strong></span><span class="change-link">Changer de style</span></button></div>
+			${progress}
       <div class="settings-list">
-        <section class="setting"><div class="setting-heading"><div><span class="setting-number">01</span><h2>Durée de l’extrait</h2></div></div><div class="chip-row centered-chips">${durationOptions}</div></section>
-        <section class="setting"><div class="setting-heading"><div><span class="setting-number">02</span><h2>Répertoire</h2></div></div>${repertoire}</section>
-        <section class="setting"><div class="setting-heading"><div><span class="setting-number">03</span><h2>Notoriété</h2><button class="info-button info-inline" data-action="info" data-topic="reputation" aria-label="Aide sur la notoriété">${helpIcon}</button></div></div><div class="chip-row wrap">${optionButtons(reputationOptions, state.criteria.reputations, 'reputations')}</div></section>
-        <section class="setting"><div class="setting-heading"><div><span class="setting-number">04</span><h2>Générations</h2></div></div><div class="chip-row wrap centered-chips">${optionButtons(generationOptions, state.criteria.generations, 'generations')}</div></section>
-        <section class="setting count-setting"><div class="setting-heading"><div><span class="setting-number">05</span><h2>Nombre d’extraits</h2></div><span class="setting-hint">Par pas de 10</span></div><div class="stepper"><button class="step-button" data-action="count" data-delta="-10" aria-label="Retirer 10 extraits" ${state.criteria.count <= 10 ? 'disabled' : ''}>−</button><strong>${state.criteria.count}</strong><span>extraits</span><button class="step-button" data-action="count" data-delta="10" aria-label="Ajouter 10 extraits" ${state.criteria.count >= 100 ? 'disabled' : ''}>+</button></div><div class="count-limits"><span>Minimum : 10</span><span>Maximum : 100</span></div></section>
+				${formatStep ? formatSettings : musicSettings}
       </div>
-      <div class="estimate-card"><span class="estimate-icon">◷</span><span>Votre partie dure environ</span><strong>${formatDuration(estimateDuration())}</strong></div>
-      ${availability}
-      <div class="button-stack">${button('Lancer la partie', 'launch', 'primary')}${button('Retour aux catégories', 'categories')}</div>
+      ${state.playedTrackIds.size || state.playedTrackHistoryError ? `<button class="text-button" data-action="clear-played-history">Réinitialiser l’historique des titres${state.playedTrackIds.size ? ` (${state.playedTrackIds.size})` : ''}</button>` : ''}
+			<div class="button-stack">${formatStep ? button('Choisir les filtres', 'next-criteria', 'primary') : `${button('Lancer la partie', 'launch', 'primary')}${button('Modifier le format', 'previous-criteria')}`}</div>
     </section>`;
 }
 
@@ -358,7 +434,31 @@ function criteriaPayload() {
 		reputations: state.criteria.reputations,
 		generations: state.criteria.generations,
 		count: Number(state.criteria.count),
+		playedTrackIds: [...state.playedTrackIds],
 	};
+}
+
+function rememberPlayedTrack(track) {
+	const id = String(track?.id ?? '');
+	if (!/^\d+$/.test(id) || state.playedTrackIds.has(id)) return;
+	let oldestId;
+	if (state.playedTrackIds.size >= MAX_PLAYED_TRACK_IDS) {
+		oldestId = state.playedTrackIds.values().next().value;
+		state.playedTrackIds.delete(oldestId);
+	}
+	state.playedTrackIds.add(id);
+	try {
+		localStorage.setItem(
+			playedTrackStorageKey,
+			JSON.stringify([...state.playedTrackIds]),
+		);
+		state.playedTrackHistoryError = '';
+	} catch (error) {
+		state.playedTrackIds.delete(id);
+		if (oldestId) state.playedTrackIds.add(oldestId);
+		state.playedTrackHistoryError = `Impossible d’enregistrer l’historique sur cet appareil : ${error.message}`;
+		showToast(state.playedTrackHistoryError);
+	}
 }
 
 let availabilityTimer;
@@ -407,6 +507,7 @@ async function prepareParty() {
 
 function goToCriteria(category = state.criteria.category) {
 	state.criteria = createDefaultCriteria(category);
+	state.criteriaStep = 1;
 	state.screen = 'criteria';
 	refreshAvailability();
 }
@@ -537,9 +638,11 @@ function startTrack() {
 	state.paused = false;
 	state.backgroundPaused = false;
 	state.currentTrack = state.party.tracks[0];
+	rememberPlayedTrack(state.currentTrack);
 	if (audio.src !== state.currentTrack.preview)
 		audio.src = state.currentTrack.preview;
 	audio.currentTime = 0;
+	cancelTrackFadeIn();
 	audio.muted = false;
 	audio.volume = 1;
 	if (!state.audioPrestarted || audio.paused) {
@@ -587,7 +690,7 @@ async function loadNextTrack() {
 		try {
 			const replacement = await api(
 				`/api/party/${state.party.id}/replacement`,
-				{},
+				{ index },
 			);
 			if (!['transition', 'connection-lost'].includes(state.screen)) return;
 			state.party.tracks[index] = replacement.track;
@@ -600,8 +703,10 @@ async function loadNextTrack() {
 	}
 	state.connectionError = '';
 	state.currentTrack = state.party.tracks[index];
+	rememberPlayedTrack(state.currentTrack);
 	audio.src = state.currentTrack.preview;
 	audio.currentTime = 0;
+	beginTrackFadeIn();
 	state.screen = 'listen';
 	render();
 	audio
@@ -620,7 +725,9 @@ function renderConnectionLost() {
 
 function finishGame() {
 	stopTimer();
+	cancelTrackFadeIn();
 	audio.pause();
+	audio.volume = 1;
 	state.screen = 'done';
 	state.paused = false;
 	state.wakeLock?.release().catch(() => {});
@@ -631,14 +738,24 @@ function finishGame() {
 async function replaceUnavailableTrack() {
 	if (!['listen', 'answer'].includes(state.screen) || !state.party?.id) return;
 	try {
-		const result = await api(`/api/party/${state.party.id}/replacement`, {});
+		const result = await api(`/api/party/${state.party.id}/replacement`, {
+			index: state.trackIndex,
+		});
 		const replacement = result.track;
 		if (state.screen === 'listen' || state.screen === 'answer') {
 			state.party.tracks[state.trackIndex] = replacement;
 			state.currentTrack = replacement;
+			rememberPlayedTrack(replacement);
 			const wasPlaying = !state.paused && !state.backgroundPaused;
 			audio.src = replacement.preview;
-			if (wasPlaying) await audio.play();
+			audio.currentTime = 0;
+			if (wasPlaying) {
+				beginTrackFadeIn();
+				await audio.play();
+			} else {
+				cancelTrackFadeIn();
+				audio.volume = 1;
+			}
 			state.connectionError = '';
 			if (state.timer) state.timerDeadline = Date.now() + state.timerRemaining;
 			if (state.screen === 'answer') render();
@@ -662,9 +779,7 @@ function showBackgroundPause() {
 
 function changeMultiSelection(group, value) {
 	const current = state.criteria[group];
-	const options =
-		group === 'generations' ? generationOptions : reputationOptions;
-	if (current.length === 1 && current.includes(value)) {
+	if (current.includes(value) && current.length === 1) {
 		showToast(
 			group === 'generations'
 				? 'Gardez au moins une génération.'
@@ -672,13 +787,9 @@ function changeMultiSelection(group, value) {
 		);
 		return;
 	}
-	if (current.length === options.length && current.includes(value)) {
-		state.criteria[group] = [value];
-	} else {
-		state.criteria[group] = current.includes(value)
-			? current.filter((item) => item !== value)
-			: [...current, value];
-	}
+	state.criteria[group] = current.includes(value)
+		? current.filter((item) => item !== value)
+		: [...current, value];
 	refreshAvailability();
 }
 
@@ -718,7 +829,14 @@ document.addEventListener('click', async (event) => {
 		goToCriteria(target.dataset.category);
 	} else if (action === 'criteria') {
 		state.screen = 'criteria';
+		state.criteriaStep = 2;
 		refreshAvailability();
+	} else if (action === 'next-criteria') {
+		state.criteriaStep = 2;
+		render();
+	} else if (action === 'previous-criteria') {
+		state.criteriaStep = 1;
+		render();
 	} else if (action === 'launch') {
 		state.screen = 'start';
 		render();
@@ -730,12 +848,6 @@ document.addEventListener('click', async (event) => {
 		refreshAvailability();
 	} else if (action === 'repertoire') {
 		toggleRepertoire(target.dataset.value);
-	} else if (action === 'theme') {
-		document.body.classList.toggle('light-theme');
-		target.setAttribute(
-			'aria-pressed',
-			String(document.body.classList.contains('light-theme')),
-		);
 	} else if (action === 'count') {
 		state.criteria.count = Math.max(
 			10,
@@ -746,6 +858,25 @@ document.addEventListener('click', async (event) => {
 		refreshAvailability();
 	} else if (action === 'info') {
 		showHelp(target.dataset.topic);
+	} else if (action === 'clear-played-history') {
+		openDialog(
+			'Réinitialiser l’historique ?',
+			'Les titres déjà joués pourront alors réapparaître dans vos prochaines parties sur cet appareil.',
+			'<div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-clear-played-history">Annuler</button><button type="button" class="button danger" data-action="confirm-clear-played-history">Réinitialiser</button></div>',
+		);
+	} else if (action === 'cancel-clear-played-history') {
+		dialog.close();
+	} else if (action === 'confirm-clear-played-history') {
+		try {
+			localStorage.removeItem(playedTrackStorageKey);
+			state.playedTrackIds.clear();
+			state.playedTrackHistoryError = '';
+			dialog.close();
+			refreshAvailability();
+		} catch (error) {
+			state.playedTrackHistoryError = `Impossible d’effacer l’historique local : ${error.message}`;
+			showToast(state.playedTrackHistoryError);
+		}
 	} else if (action === 'how') {
 		openDialog(
 			'Comment ça marche ?',
